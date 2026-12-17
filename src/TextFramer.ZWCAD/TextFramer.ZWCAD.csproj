@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>TextFramer.ZWCAD</AssemblyName>
+    <RootNamespace>TextFramer.Host</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <DefineConstants>$(DefineConstants);ZWCAD</DefineConstants>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>..\..\dist\ZWCAD\</OutputPath>
+    <ZWCADPath Condition="'$(ZWCADPath)' == ''">C:\Program Files\ZWSOFT\ZWCAD 2026</ZWCADPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\TextFramer.Host\**\*.cs" Link="Host\%(RecursiveDir)%(Filename)%(Extension)" />
+    <ProjectReference Include="..\TextFramer.Core\TextFramer.Core.csproj" />
+    <ProjectReference Include="..\TextFramer.UI\TextFramer.UI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="ZwDatabaseMgd">
+      <HintPath>$(ZWCADPath)\ZwDatabaseMgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="ZwManaged">
+      <HintPath>$(ZWCADPath)\ZwManaged.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

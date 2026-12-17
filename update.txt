@@ -1,0 +1,2 @@
+Version=2026.12.17.1
+URL=https://raw.githubusercontent.com/learnerarchitecture-debug/encase/main/lisp/TextFramer.lsp

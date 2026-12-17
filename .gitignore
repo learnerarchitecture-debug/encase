@@ -1,0 +1,10 @@
+# Build intermediates
+build/
+
+# Local update artifacts
+*.bak
+*.new
+
+# Python scratch
+__pycache__/
+*.pyc

@@ -1,0 +1,8 @@
+# Preserve CRLF line endings for AutoLISP/DCL files exactly as shipped
+*.lsp -text
+*.dcl -text
+
+# Binary assets
+*.png binary
+*.dll binary
+*.exe binary
