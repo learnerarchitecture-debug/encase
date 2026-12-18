@@ -4,6 +4,30 @@ All notable changes to Encase are recorded here. Build numbers use a `YYYY.MM.DD
 
 ---
 
+## 🟡 2026.12.18.1 — pending host validation
+
+**Theme:** dynamic manual frame resizing that preserves shape identity
+
+### Manual frame resizing
+- Primary frames now carry an object reactor that detects manual grip or `STRETCH` edits and rebuilds the frame around the new bounds.
+- Manual expansion per side (left, right, top, bottom) is stored in `TEXTFRAMER_AUX` under `MANUAL` relative to the auto-fitted base, so later text edits and auto-fit refreshes grow or shrink the base while keeping the manual size.
+- Resized frames are rebuilt from canonical geometry instead of scaling vertices:
+  - Pill keeps true stadium ends; Rounded keeps quarter-circle corner bulges.
+  - Chamfer, Tag, and Callout recalculate their details for the new bounds.
+  - Ellipse and Circle stay native `ELLIPSE` and `CIRCLE` entities; Circle remains a true circle.
+  - Cloud picks scallop counts (2-9 per edge) and solves its base rectangle so the real bulged outline hits the requested bounds; aspect ratios beyond 9:1 fall back to a valid cloud at the minimum reachable span.
+- Double outlines preserve their gap and apply the same manual expansion; shadows and fills follow the resized primary profile.
+- Manual size survives text edits, auto-fit/annotation refreshes, reload, and copied-frame repairs.
+- Explicit style application resets manual size: `TEXTFRAME`, `TEXTFRAMERESTYLE`, `TEXTFRAMEMATCH`, `TEXTFRAMEPRESETAPPLY`, `TEXTFRAMEOBJECT`, and frame manager edits.
+- Frame reactors are detached when frames are erased or replaced; `TEXTFRAMERUNLOAD` removes marked object, editor, and sysvar reactors and clears pending frame state.
+
+### Self-test and validation
+- Added `tf-test-manual-resize` coverage: resized bounds for all nine shapes, Pill/Rounded bulges, native Ellipse/Circle geometry, exact Cloud bounds across aspect ratios, manual encode/decode and zero clearing, primary frame reactor attachment, manual size across text refresh, reset on restyle, and simulated stretched Pill capture.
+- Static checks: LISP lint, malformed-`if` scan, and the LISP/.NET geometry equivalence harness pass.
+- **Not yet validated in CAD:** run `TEXTFRAMERTEST` in a scratch drawing and test grip stretching on each shape.
+
+---
+
 ## 🟡 2026.12.17.1 — pending host validation
 
 **Theme:** built-in update channel + documentation refresh

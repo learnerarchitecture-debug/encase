@@ -37,7 +37,7 @@ The `.lsp` is the source of truth. It writes its dialog to `%TEMP%\TextFramer\Te
 4. Confirm the banner:
 
    ```text
-   Encase LISP 2026.12.17.1 loaded. Run TEXTFRAMEHELP for commands.
+   Encase LISP 2026.12.18.1 loaded. Run TEXTFRAMEHELP for commands.
    ```
 
 5. Run `TEXTFRAME` or its alias `ENCASE`.
@@ -120,7 +120,7 @@ To load the plugin in every session, add it to the host's startup suite (`APPLOA
 ## ✅ First-run checklist
 
 - [ ] Only one edition is loaded.
-- [ ] The load banner shows build `2026.12.17.1` (AutoLISP).
+- [ ] The load banner shows build `2026.12.18.1` (AutoLISP).
 - [ ] `TEXTFRAME` opens the dialog and frames a test text in a scratch drawing.
 - [ ] `TEXTFRAMERTEST` reports `TEXT FRAMER SELFTEST OK`.
 - [ ] Optional: `TEXTFRAMEUPDATE Status` shows the built-in update channel, the target file, and check-at-load status.

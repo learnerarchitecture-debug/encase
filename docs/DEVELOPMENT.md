@@ -127,7 +127,7 @@ Run only in a scratch drawing. The self-test validates:
 - shape profiles, bulges, ellipse/circle geometry, and native entity types for all nine shapes;
 - option defaults, validation, round-trips, pattern/gradient options;
 - links, owner XData, auxiliary outer/shadow/fill entities;
-- auto-fit refresh, MTEXT, attributes, erase cleanup, presets, defaults, rules;
+- auto-fit refresh, manual resizing with canonical shape rebuild and manual override persistence/reset, MTEXT, attributes, erase cleanup, presets, defaults, rules;
 - quick preset apply, frame-any-object, group frames, copied-frame repair, diagnostics;
 - update helpers, local staging/apply, backup, and cleanup.
 
@@ -165,6 +165,7 @@ These compile `TextFramer.Core` with `csc.exe` and verify geometry, shape outlin
 | `2026.12.15.2` | ✅ Validated in ZWCAD 2026 | Passed full in-CAD self-test including native ELLIPSE, unit conversion, reactors, auto-framing, auxiliary entities, fill, presets, defaults, ATTDEF/ATTRIB. |
 | `2026.12.16.1` | 🟡 Pending host validation | Native entities for nine shapes and extended automation suite added with self-test coverage. |
 | `2026.12.17.1` | 🟡 Pending host validation | Built-in update channel wired to the default source, default check-at-load, docs refresh; self-test updated. |
+| `2026.12.18.1` | 🟡 Pending host validation | Dynamic manual frame resizing with canonical shape rebuild, manual size persistence/reset, and frame reactors; self-test updated. |
 
 The .NET hosts compile against official AutoCAD 2024 reference assemblies and ZWCAD 2026, but have not been runtime-tested inside AutoCAD or ZWCAD in this workspace.
 

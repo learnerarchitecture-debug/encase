@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/build-2026.12.17.1-22c55e?style=for-the-badge&logo=git&logoColor=white" alt="Build 2026.12.17.1"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/build-2026.12.18.1-22c55e?style=for-the-badge&logo=git&logoColor=white" alt="Build 2026.12.18.1"></a>
   <img src="https://img.shields.io/badge/AutoLISP-ready-38bdf8?style=for-the-badge" alt="AutoLISP ready">
   <img src="https://img.shields.io/badge/ZWCAD-2026-0ea5e9?style=for-the-badge" alt="ZWCAD 2026">
   <img src="https://img.shields.io/badge/AutoCAD-2021--2024-f97316?style=for-the-badge" alt="AutoCAD 2021–2024">
@@ -26,7 +26,8 @@ Encase is a small, focused CAD plugin with a big automation streak. Select text,
 > [!IMPORTANT]
 > **Validation status**
 > - Build **`2026.12.15.2`** passed the full in-CAD self-test in **ZWCAD 2026** and is the validated daily-driver baseline.
-> - Build **`2026.12.17.1`** is the latest AutoLISP build. It adds native entities for all nine shapes, the extended automation suite, the built-in update channel, and the refreshed documentation. Run `TEXTFRAMERTEST` in a scratch drawing to validate it on your host.
+> - Build **`2026.12.17.1`** added native entities for all nine shapes, the extended automation suite, the built-in update channel, and the refreshed documentation.
+> - Build **`2026.12.18.1`** is the latest AutoLISP build. It adds dynamic manual frame resizing: grip or stretch a frame and Encase rebuilds the canonical shape around the new bounds, keeps the manual size through text edits and auto-fit refreshes, and clears it on explicit restyle. Run `TEXTFRAMERTEST` in a scratch drawing to validate it on your host.
 > - The .NET hosts compile against their target reference assemblies, but have not been runtime-tested inside AutoCAD or ZWCAD in this workspace.
 
 <p align="center">
@@ -41,6 +42,7 @@ Encase is a small, focused CAD plugin with a big automation streak. Select text,
 | :---: | --- | --- |
 | 🎨 | **Nine shapes, nine native entities** | Straight `LWPOLYLINE` for Rectangle, Chamfer, Tag, and Callout; bulged `LWPOLYLINE` (DXF group 42) for Rounded, Pill, and Cloud; native `ELLIPSE` for Ellipse; native `CIRCLE` for Circle. |
 | 📐 | **Auto-fit that listens** | Editing height, contents, position, rotation, or width rebuilds the frame through object reactors. Erasing the text removes the frame automatically. |
+| ↔️ | **Manual resize that keeps its shape** | Grip or stretch a frame to resize it: Pill keeps true stadium ends, Rounded stays rounded, Ellipse and Circle keep native geometry, Cloud scallops recompute, and straight shapes stay crisp. Manual size follows text auto-fit and resets on restyle. |
 | 🧠 | **Smart auto-frame rules** | Choose a style preset by layer or text-style wildcard whenever new text is created. |
 | 👯 | **Group frames** | Wrap several texts in one shared frame. Editing, restyling, removing, or ungrouping keeps the group consistent. |
 | 🧰 | **Frame any object** | Put the current style around lines, arcs, circles, polylines, splines, blocks, and more using their bounding boxes. |
@@ -97,7 +99,7 @@ See **[docs/SHAPES.md](docs/SHAPES.md)** for the profile model, bulge math, and 
 
 1. In ZWCAD or AutoCAD, run `TEXTFRAMERUNLOAD` if an older Encase build is loaded.
 2. Run `APPLOAD` and select `lisp/TextFramer.lsp`.
-3. Confirm the banner: `Encase LISP 2026.12.17.1 loaded.`
+3. Confirm the banner: `Encase LISP 2026.12.18.1 loaded.`
 4. Run `TEXTFRAME` or its alias `ENCASE`, select your text, choose a shape, and click **Apply Frame**.
 5. Optional: add `TextFramer.lsp` to the startup suite and run `TEXTFRAMERELOAD`.
 
@@ -199,6 +201,7 @@ Read the full guide in **[docs/UPDATES.md](docs/UPDATES.md)**.
 - **Frames are native, not associative.** Auto-fit is powered by Encase reactors, so keep the plugin loaded while editing framed drawings.
 - **One frame per standalone object.** Grouped texts share one frame owned by the group primary; secondary members keep membership XData only.
 - **Copies keep the source link until edited.** If you copy a frame with its text, run `TEXTFRAMECLEAN` to pair and reassign the copied frame, or frame the copy again.
+- **Manual resize is shape-aware.** Stretch the main frame outline to resize it; the double outline, shadow, and fill follow, and curved shapes rebuild from canonical geometry instead of stretched vertices. Manual size survives text edits and auto-fit, while explicit restyle or re-apply resets it. Cloud frames clamp to a valid cloud when an aspect ratio exceeds 9:1.
 - **Layouts refresh locally.** Editing refreshes reactors in the active space; use `TEXTFRAMERELOADALL` or `TEXTFRAMEBATCH` for bulk work across layouts.
 - **Wipeout masks are polyline-only.** Native ellipse and circle frames use a hatch fill, with pattern and gradient fallbacks where the host requires them.
 - **Experimental extents.** Tables, multileaders, and block references rely on host-provided extents; `TEXTFRAMEOBJECT` frames arbitrary objects from their bounding boxes.

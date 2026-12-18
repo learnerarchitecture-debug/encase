@@ -36,7 +36,7 @@ Encase preserves other applications' XData and uses these application names:
 | `TEXTFRAMER` | Framed owner (text or arbitrary object) | Link: `T1\|<frame-handle>\|shape\|padding\|amount\|matchrot\|color\|lw\|uselayer\|layer` |
 | `TEXTFRAMER_FRAME` | Frame entity | Owner handle: `F1\|<owner-handle>`; auxiliaries use `F2\|`, `F3\|`, `F4\|` variants |
 | `TEXTFRAMER_OPTS` | Framed owner | Extended options: pad mode and per-side values, double, shadow, linetype/scale, true color, transparency, background mode/color/pattern/scale/angle/gradient, lock layer, unit |
-| `TEXTFRAMER_AUX` | Framed owner | Auxiliary entity handles: `DOUBLE`, `SHADOW`, `FILL`, and `GROUP` member handle list |
+| `TEXTFRAMER_AUX` | Framed owner | Auxiliary entity handles (`OUTER`, `SHADOW`, `FILL`), fill state (`FILLMODE`, `FILLCOLOR`, `FILLFRAME`, `FILLGEOM`), `GROUP` member handles, and `MANUAL` side deltas |
 | `TEXTFRAMER_GROUP` | Group secondary members | Group membership: `G1\|<primary-handle>` |
 
 ### Style list
@@ -76,6 +76,7 @@ Writes go through `entmod` and are read back. If a write cannot be verified, or 
 Encase attaches:
 
 - One `vlr-object-reactor` per linked object for modified, erased, and unerased events.
+- One `vlr-object-reactor` per primary frame (`F1|<owner>`) for modified events, identified by marker data `(TEXTFRAMER_LISP "FRAME" <owner-handle>)`.
 - An editor reactor that applies deferred refreshes when a command ends.
 - A sysvar reactor for annotation-scale changes when annotation refresh is enabled.
 
@@ -87,6 +88,16 @@ Refresh requests are queued instead of mutating entities inside reactor callback
 - A **group primary** refreshes the shared frame using the union world bounding box of all live members.
 - An **arbitrary framed object** is discovered from frame owner data (`F1|<handle>`), refreshed like a linked target, and included by `TEXTFRAMERELOAD`.
 - A **copied owner** whose link still points to the source frame gets repaired by `TEXTFRAMECLEAN` before refresh continues.
+
+### Manual frame resize pipeline
+
+1. A frame reactor receives `:vlr-modified` for an `F1|<owner>` primary frame. While `*tf-busy*` is set it ignores the event.
+2. If a command is active (`*tf-command-active*`), the owner handle is queued in `*tf-pending-frame*`; otherwise the resize applies immediately under the busy guard.
+3. `tf-apply-manual-frame` reads the frame's local bounds in frame axes from the DXF geometry (`LWPOLYLINE` vertices and bulges, `ELLIPSE` center/major/ratio, `CIRCLE` center/radius), derives the four side deltas from the auto-fit base bounds, tidies them, and stores them in `TEXTFRAMER_AUX` under `MANUAL` as comma-separated numbers.
+4. `tf-refresh-text` rebuilds the primary profile with `tf-layout-profile-manual`. Each shape's canonical builder runs at the expanded outer bounds, using averaged axes for Circle and solved scallop counts for Cloud, then aligns the result to the requested bounds.
+5. The outer double profile receives the same manual deltas (preserving the gap), the shadow translates the resized profile, and the fill signature includes the resized geometry so the fill rebuilds when needed.
+6. Text edits and auto-fit refreshes preserve `MANUAL`; explicit style commands call `tf-manual-clear` first so the frame returns to the auto-fitted base.
+7. `tf-on-command-ended` clears the command-active flag and flushes queued work in order: erased, groups, pending text, pending frame, auto-frame, annotation.
 
 ### `TEXTFRAMERELOAD` / `TEXTFRAMERUNLOAD`
 
@@ -203,7 +214,7 @@ Updates are staged only; nothing is replaced until `Apply`. See **[UPDATES.md](U
 
 ## 🧪 Validation harness
 
-- `tests/TextFramer.Selftest.lsp` runs in CAD via `TEXTFRAMERTEST` and covers shapes, native entity types, profiles, options, links, reactors, fills, rules, groups, frame-any-object, repair, diagnostics, presets, defaults, and update staging/apply helpers.
+- `tests/TextFramer.Selftest.lsp` runs in CAD via `TEXTFRAMERTEST` and covers shapes, native entity types, profiles, manual resizing and frame reactors, options, links, fills, rules, groups, frame-any-object, repair, diagnostics, presets, defaults, and update staging/apply helpers.
 - The self-test uses `vl-catch-all-apply` per test, cleans its entities, resets pending queues and guards, and restores its touched settings file.
 - The .NET Core harness (`scripts/test-core.ps1`) validates geometry, link codec, and style behavior against the same expected cases; `tf-eval.py` in development mirrors these checks for the LISP implementation.
 

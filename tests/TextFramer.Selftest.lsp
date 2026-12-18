@@ -9,7 +9,7 @@
 
 (setq *tf-test-pass* 0
       *tf-test-fail* 0
-      *tf-test-build* "2026.12.17.1"
+      *tf-test-build* "2026.12.18.1"
       *tf-test-frames* nil
       *tf-test-texts* nil
       *tf-test-extras* nil)
@@ -931,6 +931,177 @@
 )
 
 ;;; ---------------------------------------------------------------------------
+;;; Manual frame resizing (dynamic grips)
+;;; ---------------------------------------------------------------------------
+(defun tf-test-bounds-close-p (a b tolerance)
+  (and a b
+       (= (length a) 4)
+       (= (length b) 4)
+       (<= (abs (- (nth 0 a) (nth 0 b))) tolerance)
+       (<= (abs (- (nth 1 a) (nth 1 b))) tolerance)
+       (<= (abs (- (nth 2 a) (nth 2 b))) tolerance)
+       (<= (abs (- (nth 3 a) (nth 3 b))) tolerance)
+       t)
+)
+
+(defun tf-test-manual-resize (/ target style shape deltas base base-bounds resized resized-bounds
+                                 expected tolerance text frame handle reactor data layer space
+                                 target2 base2 base2-bounds stretched result decoded saved-busy
+                                 active-bounds allow-entmake spec)
+  (setq target (list "Manual" 12.0 4.5 2.5 0.45 5.0 7.0 0.0)
+        tolerance 1e-5
+        shape 0)
+  (while (<= shape 8)
+    (setq style (tf-style-normalize (tf-test-style shape)))
+    (if (= shape 5)
+      (setq deltas (list 0.5 0.5 0.5 0.5))
+      (setq deltas (list 0.8 0.4 0.6 0.2)))
+    (setq base (tf-layout-profile target style nil)
+          base-bounds (tf-profile-local-bounds base target style)
+          resized (tf-layout-profile-manual target style nil deltas)
+          resized-bounds (tf-profile-local-bounds resized target style)
+          expected (list (- (nth 0 base-bounds) (nth 0 deltas))
+                         (+ (nth 1 base-bounds) (nth 1 deltas))
+                         (- (nth 2 base-bounds) (nth 3 deltas))
+                         (+ (nth 3 base-bounds) (nth 2 deltas))))
+    (tf-test-check (strcat "manual resize rebuilds shape " (itoa shape))
+      (tf-test-bounds-close-p resized-bounds expected tolerance))
+    (if (or (= shape 1) (= shape 3))
+      (tf-test-check (strcat "manual resize keeps rounded bulges " (itoa shape))
+        (and (= (length (nth 2 resized)) 8)
+             (tf-test-profile-has-bulge-p (nth 2 resized)))))
+    (if (= shape 4)
+      (tf-test-check "manual resize keeps native ellipse"
+        (and (= (nth 0 resized) "ELLIPSE") (nth 3 resized))))
+    (if (= shape 5)
+      (tf-test-check "manual resize keeps true circle"
+        (and (= (nth 0 resized) "CIRCLE")
+             (nth 4 resized)
+             (equal (- (nth 1 resized-bounds) (nth 0 resized-bounds))
+                    (- (nth 3 resized-bounds) (nth 2 resized-bounds))
+                    1e-6))))
+    (setq shape (1+ shape)))
+  ;; Cloud resizing solves exact scalloped bounds across normal aspect ratios.
+  (foreach spec '((4.0 2.0 0.5) (4.0 2.0 1.0) (12.0 4.5 0.35) (2.5 14.0 0.8) (30.0 15.0 0.8) (30.0 4.0 1.0))
+    (setq resized (tf-shape-resized-profile 7 0.35 0.35 0.35 0.35
+                                            (nth 2 spec) (nth 0 spec) (nth 1 spec))
+          resized-bounds (tf-profile-geometry-bounds resized)
+          expected (list (* -0.5 (nth 0 spec)) (* 0.5 (nth 0 spec))
+                         (* -0.5 (nth 1 spec)) (* 0.5 (nth 1 spec))))
+    (tf-test-check (strcat "manual resize cloud bounds "
+                           (rtos (nth 0 spec) 2 2) "x" (rtos (nth 1 spec) 2 2))
+      (tf-test-bounds-close-p resized-bounds expected tolerance)))
+  (setq decoded
+    (tf-manual-decode
+      (list (cons "MANUAL" (tf-manual-encode (list 1.0 -0.5 0.25 2.0))))))
+  (tf-test-check "manual override encode/decode round-trip"
+    (and decoded
+         (equal (nth 0 decoded) 1.0 1e-9)
+         (equal (nth 1 decoded) -0.5 1e-9)
+         (equal (nth 2 decoded) 0.25 1e-9)
+         (equal (nth 3 decoded) 2.0 1e-9)))
+  (tf-test-check "manual override clears when all deltas are zero"
+    (null (tf-manual-encode (list 0.0 0.0 0.0 0.0))))
+  (setq text (tf-test-create-text-at "Encase manual frame" 2.5 45.0 15.0))
+  (tf-test-check "create manual-resize TEXT" (and text (not (tf-erased-p text))))
+  (if text
+    (progn
+      (setq *tf-test-texts* (cons text *tf-test-texts*))
+      (setq style (tf-style-normalize (tf-test-style 3)))
+      (setq result (tf-apply-frame text style)
+            frame (tf-test-frame-of text))
+      (tf-test-check "manual-resize base frame applied"
+        (and result frame (not (tf-erased-p frame))))
+      (if frame
+        (progn
+          (setq reactor (tf-reactored-p frame))
+          (tf-test-check "primary frame has frame reactor"
+            (and reactor
+                 (tf-frame-marker-p (vlr-data reactor))
+                 (equal (tf-reactor-handle reactor)
+                        (cdr (assoc 5 (entget text))))))
+          (setq handle (cdr (assoc 5 (entget text)))
+                deltas (list 1.25 0.75 0.5 0.25))
+          (setq saved-busy *tf-busy* *tf-busy* t)
+          (tf-write-aux text
+            (tf-aux-set (tf-read-aux text) "MANUAL" (tf-manual-encode deltas)))
+          (setq *tf-busy* saved-busy)
+          (tf-refresh-text text)
+          (setq frame (tf-test-frame-of text)
+                target (tf-target-for-frame text (entget text))
+                base (tf-layout-profile target style nil)
+                base-bounds (tf-profile-local-bounds base target style)
+                resized-bounds (tf-frame-local-bounds frame target style)
+                expected (list (- (nth 0 base-bounds) (nth 0 deltas))
+                               (+ (nth 1 base-bounds) (nth 1 deltas))
+                               (- (nth 2 base-bounds) (nth 3 deltas))
+                               (+ (nth 3 base-bounds) (nth 2 deltas))))
+          (tf-test-check "manual size applies to primary frame"
+            (tf-test-bounds-close-p resized-bounds expected tolerance))
+          (tf-test-check "manual size keeps pill bulges on the frame"
+            (and (= (cdr (assoc 0 (entget frame))) "LWPOLYLINE")
+                 (tf-test-has-bulge-p (entget frame))))
+          (setq data (entget text))
+          (setq data
+            (subst (cons 1 "Encase manual frame stretched text")
+                   (assoc 1 data) data))
+          (setq saved-busy *tf-busy* *tf-busy* t)
+          (entmod data)
+          (tf-test-touch text)
+          (setq *tf-busy* saved-busy)
+          (tf-refresh-text text)
+          (setq frame (tf-test-frame-of text)
+                target2 (tf-target-for-frame text (entget text))
+                base2 (tf-layout-profile target2 style nil)
+                base2-bounds (tf-profile-local-bounds base2 target2 style)
+                resized-bounds (tf-frame-local-bounds frame target2 style)
+                expected (list (- (nth 0 base2-bounds) (nth 0 deltas))
+                               (+ (nth 1 base2-bounds) (nth 1 deltas))
+                               (- (nth 2 base2-bounds) (nth 3 deltas))
+                               (+ (nth 3 base2-bounds) (nth 2 deltas))))
+          (tf-test-check "manual size survives text fit refresh"
+            (and (tf-test-bounds-close-p resized-bounds expected tolerance)
+                 (equal (tf-manual-decode (tf-read-aux text)) deltas 1e-5)))
+          (setq result (tf-apply-targets (list text) style nil))
+          (setq frame (tf-test-frame-of text)
+                active-bounds (tf-frame-local-bounds frame target2 style))
+          (tf-test-check "explicit style re-application resets manual size"
+            (and result
+                 (= (car result) 1)
+                 (null (tf-manual-decode (tf-read-aux text)))
+                 (tf-test-bounds-close-p active-bounds base2-bounds tolerance)))
+          ;; Simulate a stretched pill frame and let the resize handler derive
+          ;; and store the manual override from the edited frame geometry.
+          (setq stretched (tf-layout-profile-manual target2 style nil deltas)
+                space (tf-space-object text)
+                layer (tf-resolve-layer (entget text) style)
+                allow-entmake
+                  (equal (strcase (if (cdr (assoc 410 (entget text)))
+                                    (cdr (assoc 410 (entget text)))
+                                    "Model"))
+                         (strcase (tf-active-space))))
+          (setq saved-busy *tf-busy* *tf-busy* t)
+          (setq frame
+            (tf-write-frame frame stretched layer style (nth 7 target2)
+                            (strcat "F1|" handle) space allow-entmake))
+          (if frame
+            (progn
+              (tf-apply-manual-frame frame handle)
+              (setq frame (tf-test-frame-of text)
+                    resized-bounds (tf-frame-local-bounds frame target2 style)
+                    expected (list (- (nth 0 base2-bounds) (nth 0 deltas))
+                                   (+ (nth 1 base2-bounds) (nth 1 deltas))
+                                   (- (nth 2 base2-bounds) (nth 3 deltas))
+                                   (+ (nth 3 base2-bounds) (nth 2 deltas))))))
+          (setq *tf-busy* saved-busy)
+          (tf-test-check "edited frame geometry stores manual deltas"
+            (and frame
+                 (equal (tf-manual-decode (tf-read-aux text)) deltas 1e-5)
+                 (tf-test-bounds-close-p resized-bounds expected tolerance)))))))
+  (princ)
+)
+
+;;; ---------------------------------------------------------------------------
 ;;; Smart auto-frame rules
 ;;; ---------------------------------------------------------------------------
 (defun tf-test-rules (/ text old-rules old-style decoded preset-style entity-rule mismatch-rule)
@@ -1408,6 +1579,9 @@
         *tf-test-extras* nil
         *tf-pending* nil
         *tf-pending-erase* nil
+        *tf-pending-group* nil
+        *tf-pending-frame* nil
+        *tf-command-active* nil
         *tf-anno-pending* nil
         *tf-auto-armed* nil
         *tf-auto-before* nil
@@ -1458,6 +1632,7 @@
           (tf-test-run 'tf-test-pure)
           (tf-test-run 'tf-test-options)
           (tf-test-run 'tf-test-profiles)
+          (tf-test-run 'tf-test-manual-resize)
           (tf-test-run 'tf-test-commands)
           (tf-test-run 'tf-test-shapes)
           (tf-test-run 'tf-test-refresh)

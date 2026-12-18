@@ -11,7 +11,7 @@ The AutoLISP edition does not draw every outline as a generic polyline. Each sha
 | 4 | **Ellipse** | Native `ELLIPSE` | In-place `entmod` update of center, major axis, and ratio. |
 | 5 | **Circle** | Native `CIRCLE` | In-place `entmod` update of center and radius. |
 | 6 | **Tag** | `LWPOLYLINE` (straight, clipped corner) | In-place ActiveX update. |
-| 7 | **Cloud** | `LWPOLYLINE` with outward semicircular bulges | In-place ActiveX update; scallops recalculated from the outline size and detail amount. |
+| 7 | **Cloud** | `LWPOLYLINE` with outward semicircular bulges | In-place ActiveX update; scallops recalculated from the outline size and detail amount, and solved count-by-count for manual resizes. |
 | 8 | **Callout** | `LWPOLYLINE` (straight, seven vertices) | In-place ActiveX update; tail angle and length follow the text box and detail amount. |
 
 > [!NOTE]
@@ -73,6 +73,17 @@ It then derives the arc center, radius, start angle, and interpolates `segments`
 - **Tag** — corner notch size is clamped so the outline remains valid on small boxes.
 - **Cloud** — bump size is derived from the smaller dimension and detail percentage; edge counts are clamped between 2 and 9 scallops per side.
 - **Callout** — tail length scales from the smaller half-dimension and detail percentage; the tail sits on the bottom edge and rotates with the frame when **Match text rotation** is enabled.
+
+---
+
+## ↔️ Manual resizing
+
+When you stretch the main frame with grips or the `STRETCH` command, Encase records how far each local side moved from the auto-fitted frame and rebuilds the native outline at the new bounds instead of scaling its vertices.
+
+- **Rectangle, Rounded, Chamfer, Pill, Tag** - rebuilt from the new half-width and half-height. Pill always uses full semicircular ends; Rounded, Chamfer, and Tag recalculate their details from padding and the Shape detail percentage.
+- **Ellipse / Circle** - Ellipse updates its native axes to the new bounds; Circle keeps a single radius based on the average of the new width and height.
+- **Callout / Cloud** - Callout solves its base rectangle for the requested bounds including the tail. Cloud evaluates scallop counts 2-9 per edge, chooses the count whose semicircle size best matches the detail rule, and solves the base rectangle so the real bulged outline matches the requested bounds. Aspect ratios beyond 9:1 cannot be reached with at most nine scallops per side; Encase falls back to a valid cloud at the minimum reachable span for the longer side.
+- Manual size is stored as four side deltas in `TEXTFRAMER_AUX` under `MANUAL`, so later text changes keep it as extra space around the auto-fit base. Applying a style explicitly (`TEXTFRAME`, restyle, match, preset apply, frame any object, or manager edit) clears it.
 
 ---
 

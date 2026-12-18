@@ -294,12 +294,14 @@
       *tf-group-app* "TEXTFRAMER_GROUP"
       *tf-lock-layer* "TEXT-FRAME-LOCK"
       *tf-marker* "TEXTFRAMER_LISP"
-      *tf-build* "2026.12.17.1"
+      *tf-build* "2026.12.18.1"
       *tf-pi* (* 4.0 (atan 1.0))
       *tf-2pi* (* 8.0 (atan 1.0))
       *tf-max-layer* 128
       *tf-busy* nil
       *tf-pending* nil
+      *tf-pending-frame* nil
+      *tf-command-active* nil
       *tf-pending-erase* nil
       *tf-pending-group* nil
       *tf-preview-style* nil
@@ -1400,6 +1402,7 @@
                   (setq result (tf-read-style entity))
                   (if result (nth 1 result) style))
                 style))
+            (tf-manual-clear entity)
             (setq result
               (vl-catch-all-apply 'tf-apply-frame (list entity entity-style)))
             (if (and result (not (vl-catch-all-error-p result)))
@@ -1791,6 +1794,35 @@
   (reverse vertices)
 )
 
+;;; Build the same scalloped cloud when edge counts were already chosen. Used
+;;; by manual resizing so the outer bounds can be solved exactly.
+(defun tf-cloud-vertices-counts (half-width half-height count-h count-v
+                                 / vertices edges edge-index edge start end count index t0 sx sy)
+  (setq edges
+    (list
+      (list (list (- half-width) (- half-height)) (list half-width (- half-height)))
+      (list (list half-width (- half-height)) (list half-width half-height))
+      (list (list half-width half-height) (list (- half-width) half-height))
+      (list (list (- half-width) half-height) (list (- half-width) (- half-height)))))
+  (setq vertices nil edge-index 0)
+  (foreach edge edges
+    (setq start (car edge)
+          end (cadr edge)
+          count (if (= (rem edge-index 2) 0) count-h count-v)
+          index 0)
+    (while (< index count)
+      (setq t0 (/ (float index) count)
+            sx (+ (car start) (* (- (car end) (car start)) t0))
+            sy (+ (cadr start) (* (- (cadr end) (cadr start)) t0)))
+      ;; Every scallop is a counter-clockwise semicircle on a CCW polygon,
+      ;; so it bulges outward with a bulge of 1.0.
+      (setq vertices (cons (list sx sy 1.0) vertices))
+      (setq index (1+ index)))
+    (setq edge-index (1+ edge-index))
+  )
+  (reverse vertices)
+)
+
 (defun tf-callout-vertices (half-width half-height padding amount
                             / tail-length base-left base-right tip-x)
   (setq tail-length (* (min half-width half-height) (+ 0.35 (* 0.65 amount))))
@@ -1924,6 +1956,168 @@
                                  pad-top pad-bottom amount))
 )
 
+;;; Manual frame resizing rebuilds each shape from its outer dimensions so
+;;; curved shapes keep their true canonical geometry. A pill always uses its
+;;; full stadium radius instead of being scaled into an odd polygon.
+
+(defun tf-ellipse-points-axes (half-width half-height / points index angle)
+  (setq points nil index 0)
+  (while (< index 72)
+    (setq angle (/ (* *tf-2pi* index) 72.0))
+    (setq points
+      (cons (list (* half-width (cos angle)) (* half-height (sin angle))) points))
+    (setq index (1+ index))
+  )
+  (reverse points)
+)
+
+(defun tf-circle-points-radius (radius / points index angle)
+  (setq points nil index 0)
+  (while (< index 72)
+    (setq angle (/ (* *tf-2pi* index) 72.0))
+    (setq points
+      (cons (list (* radius (cos angle)) (* radius (sin angle))) points))
+    (setq index (1+ index))
+  )
+  (reverse points)
+)
+
+(defun tf-cloud-edge-count (edge-length target-bump / count)
+  (setq count (fix (+ 0.5 (/ edge-length (max target-bump 1e-6)))))
+  (if (< count 2) (setq count 2))
+  (if (> count 9) (setq count 9))
+  count
+)
+
+(defun tf-cloud-bump-size (half-width half-height amount / minimum-dimension target-bump)
+  (setq minimum-dimension (* 2.0 (min half-width half-height))
+        target-bump (* minimum-dimension (+ 0.22 (* 0.28 amount))))
+  (if (<= target-bump 1e-9)
+    (setq target-bump (max (* minimum-dimension 0.2) 1e-6))
+  )
+  target-bump
+)
+
+;;; Cloud scallops bulge outward beyond the base rectangle. Pick the edge
+;;; counts whose semicircle size best matches the cloud rule and solve the
+;;; base rectangle so the real scalloped outline matches width x height.
+;;; Returns (base-half-width base-half-height count-horizontal count-vertical).
+(defun tf-cloud-fit (width height amount / half-w half-h assumed-h assumed-v
+                                            denominator base-w base-h target bump-w bump-h
+                                            deviation best best-deviation
+                                            best-w best-h best-ch best-cv)
+  (setq half-w (* 0.5 (max width 1e-6))
+        half-h (* 0.5 (max height 1e-6))
+        best-deviation nil
+        best-w nil)
+  (setq assumed-h 2)
+  (while (<= assumed-h 9)
+    (setq assumed-v 2)
+    (while (<= assumed-v 9)
+      (setq denominator (- 1.0 (/ 1.0 (* (float assumed-h) (float assumed-v))))
+            base-w (/ (- half-w (/ half-h assumed-v)) denominator)
+            base-h (/ (- half-h (/ half-w assumed-h)) denominator))
+      (if (and (> base-w 1e-6) (> base-h 1e-6))
+        (progn
+          (setq target (tf-cloud-bump-size base-w base-h amount)
+                bump-w (/ base-w assumed-h)
+                bump-h (/ base-h assumed-v)
+                deviation (max (abs (- bump-w (* 0.5 target)))
+                               (abs (- bump-h (* 0.5 target)))))
+          (if (or (null best-deviation)
+                  (< deviation (- best-deviation 1e-12)))
+            (setq best-deviation deviation
+                  best-w base-w
+                  best-h base-h
+                  best-ch assumed-h
+                  best-cv assumed-v))))
+      (setq assumed-v (1+ assumed-v)))
+    (setq assumed-h (1+ assumed-h)))
+  ;; Aspect ratios beyond 9:1 cannot be reached while keeping scallop counts
+  ;; within the normal 2..9 range; stay valid and keep the dominant dimension.
+  (if best-w
+    (list best-w best-h best-ch best-cv)
+    (if (< half-w half-h)
+      (list 1e-6 (max half-h 1e-6) 9 9)
+      (list (max half-w 1e-6) 1e-6 9 9)))
+)
+
+(defun tf-callout-base-half (width height amount / half-w factor half-h)
+  (setq half-w (* 0.5 (max width 1e-6))
+        factor (+ 0.35 (* 0.65 amount))
+        half-h (/ (max height 1e-6) (+ 2.0 factor)))
+  (if (> half-h half-w)
+    (setq half-h (/ (- (max height 1e-6) (* factor half-w)) 2.0))
+  )
+  (if (< half-h 1e-6) (setq half-h 1e-6))
+  (list half-w half-h)
+)
+
+(defun tf-shape-resized-profile (shape pad-left pad-right pad-top pad-bottom amount width height
+                                 / pad-x pad-y detail-padding amount-normalized kind
+                                   half-width half-height inner-half-width inner-half-height
+                                   base-half cloud-fit vertices points segments)
+  (setq pad-left (max 0.0 pad-left)
+        pad-right (max 0.0 pad-right)
+        pad-top (max 0.0 pad-top)
+        pad-bottom (max 0.0 pad-bottom)
+        pad-x (* 0.5 (+ pad-left pad-right))
+        pad-y (* 0.5 (+ pad-top pad-bottom))
+        detail-padding (min pad-left pad-right pad-top pad-bottom)
+        amount-normalized (/ (tf-clamp amount 0.0 100.0) 100.0)
+        width (max width 1e-6)
+        height (max height 1e-6)
+        vertices nil
+        points nil
+        segments nil)
+  (cond
+    ((= shape 4)
+     (setq kind "ELLIPSE"
+           points (tf-ellipse-points-axes (* 0.5 width) (* 0.5 height))))
+    ((= shape 5)
+     (setq kind "CIRCLE"
+           points (tf-circle-points-radius (* 0.25 (+ width height)))))
+    (t
+     (setq kind "POLYLINE"
+           segments (if (= shape 7) 7 8))
+     (cond
+       ((= shape 7)
+        (setq cloud-fit (tf-cloud-fit width height amount-normalized)
+              vertices (tf-cloud-vertices-counts
+                         (nth 0 cloud-fit) (nth 1 cloud-fit)
+                         (nth 2 cloud-fit) (nth 3 cloud-fit))))
+       ((= shape 8)
+        (setq base-half (tf-callout-base-half width height amount-normalized)
+              vertices (tf-callout-vertices (car base-half) (cadr base-half)
+                                           detail-padding amount-normalized)))
+       (t
+        (setq half-width (* 0.5 width)
+              half-height (* 0.5 height)
+              inner-half-width (max 1e-6 (- half-width pad-x))
+              inner-half-height (max 1e-6 (- half-height pad-y)))
+        (cond
+          ((= shape 1)
+           (setq vertices (tf-rounded-vertices half-width half-height
+                                               detail-padding amount-normalized)))
+          ((= shape 2)
+           (setq vertices (tf-points-to-vertices
+                           (tf-shape-chamfered half-width half-height
+                                               detail-padding amount-normalized))))
+          ((= shape 3)
+           (setq vertices (tf-rounded-vertices half-width half-height
+                                               detail-padding 1.0)))
+          ((= shape 6)
+           (setq vertices (tf-points-to-vertices
+                           (tf-shape-tag half-width half-height
+                                         inner-half-width inner-half-height
+                                         detail-padding amount-normalized))))
+          (t
+           (setq vertices (tf-points-to-vertices
+                           (tf-shape-rectangle half-width half-height)))))))
+     (setq points (tf-vertices-to-points vertices segments))))
+  (list kind points vertices nil nil segments)
+)
+
 (defun tf-circle-geometry (points elevation / p0 p36 center radius)
   (if (>= (length points) 4)
     (progn
@@ -1988,15 +2182,215 @@
       (list kind points vertices ellipse circle segments)))
 )
 
+(defun tf-points-bounds (points / first min-x max-x min-y max-y point x y)
+  (if points
+    (progn
+      (setq first t min-x 0.0 max-x 0.0 min-y 0.0 max-y 0.0)
+      (foreach point points
+        (setq x (car point) y (cadr point))
+        (if first
+          (setq min-x x max-x x min-y y max-y y first nil)
+          (progn
+            (if (< x min-x) (setq min-x x))
+            (if (> x max-x) (setq max-x x))
+            (if (< y min-y) (setq min-y y))
+            (if (> y max-y) (setq max-y y)))))
+      (list min-x max-x min-y max-y))
+    nil
+  )
+)
+
+;;; Bounds of a local profile using dense tessellation for bulged polylines
+;;; so the outer extents of curved edges are measured accurately.
+(defun tf-profile-geometry-bounds (profile / vertices points)
+  (if profile
+    (progn
+      (setq vertices (nth 2 profile)
+            points (nth 1 profile))
+      (if vertices
+        (tf-points-bounds (tf-vertices-to-points vertices 64))
+        (tf-points-bounds points)))
+    nil
+  )
+)
+
+(defun tf-profile-align-bounds (profile min-x max-x min-y max-y
+                                / bounds dx dy target-x target-y current-x current-y)
+  (if profile
+    (progn
+      (setq bounds (tf-profile-geometry-bounds profile))
+      (if bounds
+        (progn
+          (setq target-x (* 0.5 (+ min-x max-x))
+                target-y (* 0.5 (+ min-y max-y))
+                current-x (* 0.5 (+ (nth 0 bounds) (nth 1 bounds)))
+                current-y (* 0.5 (+ (nth 2 bounds) (nth 3 bounds)))
+                dx (- target-x current-x)
+                dy (- target-y current-y))
+          (if (or (> (abs dx) 1e-12) (> (abs dy) 1e-12))
+            (setq profile (tf-profile-translate profile dx dy)))))))
+  profile
+)
+
+;;; Manual resizing geometry helpers. Frame-local axes follow the same text
+;;; rotation that was used to lay out the frame.
+(defun tf-world-to-local-point (point center-x center-y rotation / dx dy c s)
+  (setq dx (- (car point) center-x)
+        dy (- (cadr point) center-y)
+        c (cos rotation)
+        s (sin rotation))
+  (list (+ (* dx c) (* dy s))
+        (- (* dy c) (* dx s)))
+)
+
+(defun tf-lwpolyline-vertices (data / vertices current item value)
+  (setq vertices nil current nil)
+  (foreach item data
+    (setq value (cdr item))
+    (cond
+      ((= (car item) 10)
+       (if current (setq vertices (cons current vertices)))
+       (setq current (list (car value) (cadr value) 0.0)))
+      ((= (car item) 42)
+       (if current
+         (setq current (list (nth 0 current) (nth 1 current) value))))))
+  (if current (setq vertices (cons current vertices)))
+  (reverse vertices)
+)
+
+(defun tf-ellipse-local-bounds (data center-x center-y rotation
+                                / center major ratio local-center local-major
+                                  mx my ex ey)
+  (setq center (cdr (assoc 10 data))
+        major (cdr (assoc 11 data))
+        ratio (cdr (assoc 40 data))
+        ratio (if (and (numberp ratio) (> ratio 1e-9)) ratio 1.0)
+        local-center (tf-world-to-local-point center center-x center-y rotation)
+        local-major
+          (tf-world-to-local-point (list (car major) (cadr major))
+                                   0.0 0.0 rotation)
+        mx (car local-major)
+        my (cadr local-major)
+        ex (sqrt (+ (* mx mx) (* ratio ratio my my)))
+        ey (sqrt (+ (* my my) (* ratio ratio mx mx))))
+  (list (- (car local-center) ex) (+ (car local-center) ex)
+        (- (cadr local-center) ey) (+ (cadr local-center) ey))
+)
+
+(defun tf-profile-local-bounds (profile target style
+                                / rotation center-x center-y vertices points result
+                                  vertex local point)
+  (if profile
+    (progn
+      (setq rotation (if (= (nth 3 style) 1) (tf-normalize-angle (nth 4 target)) 0.0)
+            center-x (nth 5 target)
+            center-y (nth 6 target)
+            vertices (nth 2 profile)
+            points (nth 1 profile))
+      (if vertices
+        (progn
+          (setq result nil)
+          (foreach vertex vertices
+            (setq local
+              (tf-world-to-local-point
+                (list (nth 0 vertex) (nth 1 vertex)) center-x center-y rotation))
+            (setq result
+              (cons (list (car local) (cadr local) (nth 2 vertex)) result)))
+          (tf-points-bounds (tf-vertices-to-points (reverse result) 64)))
+        (progn
+          (setq result nil)
+          (foreach point points
+            (setq result
+              (cons (tf-world-to-local-point point center-x center-y rotation) result)))
+          (tf-points-bounds (reverse result)))))
+    nil
+  )
+)
+
+(defun tf-frame-local-bounds (entity target style
+                              / data entity-type rotation center-x center-y
+                                vertices result vertex point center radius)
+  (setq data (if (and entity (not (tf-erased-p entity))) (entget entity) nil))
+  (if data
+    (progn
+      (setq entity-type (cdr (assoc 0 data))
+            rotation (if (= (nth 3 style) 1) (tf-normalize-angle (nth 4 target)) 0.0)
+            center-x (nth 5 target)
+            center-y (nth 6 target))
+      (cond
+        ((= entity-type "LWPOLYLINE")
+         (setq vertices (tf-lwpolyline-vertices data)
+               result nil)
+         (foreach vertex vertices
+           (setq point
+             (tf-world-to-local-point
+               (list (nth 0 vertex) (nth 1 vertex))
+               center-x center-y rotation))
+           (setq result
+             (cons (list (car point) (cadr point) (nth 2 vertex)) result)))
+         (if result
+           (tf-points-bounds (tf-vertices-to-points (reverse result) 64))
+           nil))
+        ((= entity-type "ELLIPSE")
+         (tf-ellipse-local-bounds data center-x center-y rotation))
+        ((= entity-type "CIRCLE")
+         (setq center
+           (tf-world-to-local-point (cdr (assoc 10 data))
+                                    center-x center-y rotation)
+               radius (cdr (assoc 40 data)))
+         (if (and center (numberp radius) (> radius 0.0))
+           (list (- (car center) radius) (+ (car center) radius)
+                 (- (cadr center) radius) (+ (cadr center) radius))
+           nil))
+        (t nil)))
+    nil
+  )
+)
+
+(defun tf-manual-deltas (base-bounds edited-bounds)
+  (if (and base-bounds edited-bounds)
+    (list
+      (- (nth 0 base-bounds) (nth 0 edited-bounds))
+      (- (nth 1 edited-bounds) (nth 1 base-bounds))
+      (- (nth 3 edited-bounds) (nth 3 base-bounds))
+      (- (nth 2 base-bounds) (nth 2 edited-bounds)))
+    nil
+  )
+)
+
+(defun tf-manual-tidy (deltas bounds / width height tolerance result value)
+  (if (and deltas (listp deltas) (= (length deltas) 4) bounds)
+    (progn
+      (setq width (max 0.0 (- (nth 1 bounds) (nth 0 bounds)))
+            height (max 0.0 (- (nth 3 bounds) (nth 2 bounds)))
+            tolerance (max 1e-7 (* 1e-8 (max 1.0 width height)))
+            result nil)
+      (foreach value deltas
+        (if (< (abs value) tolerance)
+          (setq value 0.0)
+          (setq value (atof (tf-num->str value))))
+        (setq result (cons value result)))
+      (setq result (reverse result))
+      (if (and (= (nth 0 result) 0.0)
+               (= (nth 1 result) 0.0)
+               (= (nth 2 result) 0.0)
+               (= (nth 3 result) 0.0))
+        nil
+        result))
+    nil
+  )
+)
+
 ;;; Target list layout:
 ;;;   (content width height text-height rotation center-x center-y elevation)
 ;;; Style list layout:
 ;;;   (shape padding amount match-rotation color lineweight use-text-layer layer options)
-(defun tf-layout-profile (target style outer / world-width world-height local-width local-height
+(defun tf-layout-profile-manual (target style outer manual / world-width world-height local-width local-height
                           text-height padding gap rotation c s determinant solved
                           test-width test-height local-profile kind local-points local-vertices
                           segments elevation center-x center-y cos-r sin-r pad-list result
-                          world-points world-vertices point vertex geometry)
+                          world-points world-vertices point vertex geometry base-bounds
+                          min-x max-x min-y max-y desired-width desired-height)
   (setq world-width (nth 1 target)
         world-height (nth 2 target)
         local-width world-width
@@ -2043,8 +2437,31 @@
     (tf-shape-local-profile (nth 0 style) local-width local-height
                             (nth 0 pad-list) (nth 1 pad-list)
                             (nth 2 pad-list) (nth 3 pad-list)
-                            (nth 2 style))
-        kind (nth 0 local-profile)
+                            (nth 2 style)))
+  ;; A manual resize stores how far each side was expanded from the
+  ;; auto-fitted frame. Rebuild the canonical shape at the expanded bounds
+  ;; so text edits keep the manual size without distorting curved shapes.
+  (if manual
+    (progn
+      (setq base-bounds (tf-profile-geometry-bounds local-profile))
+      (if (and base-bounds (listp manual) (= (length manual) 4))
+        (progn
+          (setq min-x (- (nth 0 base-bounds) (nth 0 manual))
+                max-x (+ (nth 1 base-bounds) (nth 1 manual))
+                min-y (- (nth 2 base-bounds) (nth 3 manual))
+                max-y (+ (nth 3 base-bounds) (nth 2 manual))
+                desired-width (max 1e-6 (- max-x min-x))
+                desired-height (max 1e-6 (- max-y min-y))
+                local-profile
+                  (tf-shape-resized-profile (nth 0 style)
+                                            (nth 0 pad-list) (nth 1 pad-list)
+                                            (nth 2 pad-list) (nth 3 pad-list)
+                                            (nth 2 style)
+                                            desired-width desired-height)
+                local-profile
+                  (tf-profile-align-bounds local-profile min-x max-x min-y max-y)))))
+  )
+  (setq kind (nth 0 local-profile)
         local-points (nth 1 local-profile)
         local-vertices (nth 2 local-profile)
         segments (nth 5 local-profile)
@@ -2080,6 +2497,10 @@
         (if (= kind "ELLIPSE") geometry nil)
         (if (= kind "CIRCLE") geometry nil)
         segments)
+)
+
+(defun tf-layout-profile (target style outer)
+  (tf-layout-profile-manual target style outer nil)
 )
 
 (defun tf-layout-points (target style outer)
@@ -2310,6 +2731,53 @@
 
 (defun tf-write-aux (entity aux)
   (tf-set-xdata-strings entity *tf-aux-app* (tf-aux-strings aux))
+)
+
+;;; Manual frame resizing override: left, right, top, bottom expansion
+;;; deltas in the frame's local axes, stored relative to the auto-fitted base.
+(defun tf-manual-decode (aux / raw parts values valid part)
+  (setq raw (tf-aux-get aux "MANUAL"))
+  (if (tf-text-p raw)
+    (progn
+      (setq parts (tf-split raw 44) valid t)
+      (if (= (length parts) 4)
+        (progn
+          (foreach part parts
+            (if (= (tf-trim part) "") (setq valid nil)))
+          (if valid (setq values (mapcar 'atof parts))))
+        (setq valid nil))
+      (if valid values nil))
+    nil
+  )
+)
+
+(defun tf-manual-encode (deltas / parts)
+  (if (and deltas (listp deltas) (= (length deltas) 4))
+    (progn
+      (setq parts (mapcar 'tf-num->str deltas))
+      (if (and (= (nth 0 parts) "0")
+               (= (nth 1 parts) "0")
+               (= (nth 2 parts) "0")
+               (= (nth 3 parts) "0"))
+        nil
+        (tf-join parts ",")))
+    nil
+  )
+)
+
+(defun tf-manual-clear (entity / aux saved-busy)
+  (if (and entity (not (tf-erased-p entity)))
+    (progn
+      (setq aux (tf-read-aux entity))
+      (if (tf-aux-get aux "MANUAL")
+        (progn
+          (setq saved-busy *tf-busy* *tf-busy* t)
+          (tf-write-aux entity (tf-aux-set aux "MANUAL" nil))
+          (setq *tf-busy* saved-busy)
+          t)
+        nil))
+    nil
+  )
 )
 
 (defun tf-set-xdata (entity app value)
@@ -2686,6 +3154,7 @@
       (setq data (entget frame))
       (setq layer (if data (cdr (assoc 8 data)) nil))
       (setq was-locked (tf-unlock-frame-layer layer))
+      (vl-catch-all-apply 'tf-detach-frame-reactor (list frame))
       (setq result (vl-catch-all-apply 'entdel (list frame)))
       (if was-locked (tf-set-layer-locked layer t))
       ;; Do not trust entdel's return value; ask the object itself.
@@ -3089,6 +3558,7 @@
        frame)
       ((and owned (tf-erased-p frame))
        ;; Never call entdel on an already-erased frame: it would undelete it.
+       (tf-detach-frame-reactor frame)
        (tf-create-frame profile layer style elevation owner space allow-entmake))
       (owned
        (if (tf-erase-frame frame)
@@ -3836,10 +4306,11 @@
   (princ)
 )
 
-(defun tf-apply-frame (entity style / data handle link frame target layer elevation new-frame link-string
-                        options-strings aux-strings aux space allow-entmake profile points
-                        outer-profile shadow shadow-x shadow-y shadow-profile
-                        old-link old-options old-aux gap text-height text-space link-ok)
+(defun tf-apply-frame-impl (entity style / data handle link frame target layer elevation new-frame link-string
+                                 options-strings aux-strings aux space allow-entmake profile points
+                                 outer-profile shadow shadow-x shadow-y shadow-profile manual
+                                 old-link old-options old-aux gap text-height text-space link-ok
+                                 result)
   (setq entity (tf-group-effective-entity entity)
         style (tf-style-normalize style))
   (if (and
@@ -3858,7 +4329,9 @@
       (if (or (= (tf-opt style "LOCK") 1)
               (not (tf-layer-locked-p layer)))
         (progn
-          (setq profile (tf-layout-profile target style nil)
+          (setq aux (tf-read-aux entity)
+                manual (tf-manual-decode aux))
+          (setq profile (tf-layout-profile-manual target style nil manual)
                 points (tf-profile-points profile)
                 elevation (nth 7 target)
                 text-space (cdr (assoc 410 data))
@@ -3872,7 +4345,6 @@
           (if new-frame
             (progn
               (tf-send-to-back new-frame)
-              (setq aux (tf-read-aux entity))
               (setq text-height (nth 3 target))
               (if (<= text-height 1e-9)
                 (setq text-height
@@ -3880,7 +4352,9 @@
                        (max (* (nth 1 target) 0.25) 0.1))))
               (setq gap (tf-style-gap style text-height))
               (setq outer-profile
-                (if (> gap 1e-9) (tf-layout-outer-profile target style) nil))
+                (if (> gap 1e-9)
+                  (tf-layout-profile-manual target style t manual)
+                  nil))
               (setq aux
                 (tf-write-aux-frame entity aux "OUTER" "F2" outer-profile
                                     layer style elevation handle space allow-entmake))
@@ -3904,37 +4378,53 @@
                     old-link (tf-read-xdata-string entity *tf-text-app*)
                     old-options (tf-read-xdata-strings entity *tf-opts-app*)
                     old-aux (tf-read-xdata-strings entity *tf-aux-app*))
-              (if (and (equal link-string old-link)
-                       (equal options-strings old-options)
-                       (equal aux-strings old-aux))
-                ;; Nothing changed; skip entmod to avoid reactor churn.
-                (progn (tf-cache-put handle link-string) t)
+              (setq result
+                (if (and (equal link-string old-link)
+                         (equal options-strings old-options)
+                         (equal aux-strings old-aux))
+                  ;; Nothing changed; skip entmod to avoid reactor churn.
+                  (progn (tf-cache-put handle link-string) t)
+                  (progn
+                    (setq link-ok t)
+                    (if (not (equal link-string old-link))
+                      (setq link-ok (tf-set-xdata entity *tf-text-app* link-string)))
+                    (if link-ok
+                      (progn
+                        (if (not (equal options-strings old-options))
+                          (tf-set-xdata-strings entity *tf-opts-app* options-strings))
+                        (if (not (equal aux-strings old-aux))
+                          (tf-set-xdata-strings entity *tf-aux-app* aux-strings))
+                        (tf-cache-put handle link-string)
+                        t)
+                      (progn
+                        ;; Do not leave an unlinked frame or its auxiliary
+                        ;; entities behind for a fresh text.
+                        (if (or (null frame)
+                                (tf-erased-p frame)
+                                (not (equal new-frame frame)))
+                          (progn
+                            (tf-erase-aux entity aux)
+                            (tf-erase-frame new-frame)))
+                        nil)))))
+              (if result
                 (progn
-                  (setq link-ok t)
-                  (if (not (equal link-string old-link))
-                    (setq link-ok (tf-set-xdata entity *tf-text-app* link-string)))
-                  (if link-ok
-                    (progn
-                      (if (not (equal options-strings old-options))
-                        (tf-set-xdata-strings entity *tf-opts-app* options-strings))
-                      (if (not (equal aux-strings old-aux))
-                        (tf-set-xdata-strings entity *tf-aux-app* aux-strings))
-                      (tf-cache-put handle link-string)
-                      t)
-                    (progn
-                      ;; Do not leave an unlinked frame or its auxiliary
-                      ;; entities behind for a fresh text.
-                      (if (or (null frame)
-                              (tf-erased-p frame)
-                              (not (equal new-frame frame)))
-                        (progn
-                          (tf-erase-aux entity aux)
-                          (tf-erase-frame new-frame)))
-                      nil)))))
+                  (if (and frame (not (equal frame new-frame)))
+                    (tf-detach-frame-reactor frame))
+                  (tf-attach-frame-reactor new-frame handle)
+                  result)
+                nil))
             nil))
         nil))
     nil
   )
+)
+
+(defun tf-apply-frame (entity style / saved-busy result)
+  (setq saved-busy *tf-busy*
+        *tf-busy* t)
+  (setq result (tf-apply-frame-impl entity style))
+  (setq *tf-busy* saved-busy)
+  result
 )
 
 (defun tf-erase-aux (entity aux / specs spec key prefix handle frame owner)
@@ -4064,7 +4554,16 @@
 
 (defun tf-reactor-handle (reactor / data)
   (setq data (vlr-data reactor))
-  (if (listp data) (cadr data) nil)
+  (cond
+    ((not (listp data)) nil)
+    ((equal (cadr data) "FRAME") (caddr data))
+    (t (cadr data)))
+)
+
+(defun tf-frame-marker-p (data)
+  (and (tf-reactor-marker-p data)
+       (equal (cadr data) "FRAME")
+       (tf-text-p (caddr data)))
 )
 
 (defun tf-reactored-p (entity / found reactor owners owner)
@@ -4112,6 +4611,119 @@
       (setq result (vl-catch-all-apply 'vlr-remove (list reactor)))
       (if (vl-catch-all-error-p result) nil t))
     t)
+)
+
+(defun tf-attach-frame-reactor (frame handle / existing reactor owners data callbacks)
+  (if (and frame handle (not (tf-erased-p frame)))
+    (progn
+      (setq existing (tf-reactored-p frame))
+      (if existing
+        (if (equal (vlr-data existing) (list *tf-marker* "FRAME" handle))
+          (setq reactor existing)
+          (progn
+            (vl-catch-all-apply 'vlr-remove (list existing))
+            (setq existing nil))))
+      (if existing
+        t
+        (progn
+          (setq owners (list (vlax-ename->vla-object frame)))
+          (setq data (list *tf-marker* "FRAME" handle))
+          (setq callbacks '((:vlr-modified . tf-on-frame-modified)))
+          (setq reactor
+            (vl-catch-all-apply 'vlr-object-reactor
+              (list owners data callbacks)))
+          (if (vl-catch-all-error-p reactor) nil reactor))))
+    nil
+  )
+)
+
+(defun tf-detach-frame-reactor (frame / reactor result)
+  (if frame
+    (progn
+      (setq reactor (tf-reactored-p frame))
+      (if (and reactor (tf-frame-marker-p (vlr-data reactor)))
+        (progn
+          (setq result (vl-catch-all-apply 'vlr-remove (list reactor)))
+          (if (vl-catch-all-error-p result) nil t))
+        t)))
+  t
+)
+
+(defun tf-queue-frame (handle)
+  (if (and (tf-text-p handle)
+           (not (member handle *tf-pending-frame*)))
+    (setq *tf-pending-frame* (cons handle *tf-pending-frame*)))
+  handle
+)
+
+(defun tf-apply-manual-frame (frame handle / text data link style target base-profile
+                                         base-bounds edited-bounds deltas aux current)
+  (setq text (if handle (handent handle) nil))
+  (if (and frame handle text
+           (not (tf-erased-p frame))
+           (not (tf-erased-p text))
+           (setq data (entget text))
+           (setq link (tf-read-style text))
+           (equal (strcase (car link))
+                  (strcase (cdr (assoc 5 (entget frame)))))
+           (tf-owned-frame frame handle)
+           (setq style (tf-style-normalize (nth 1 link)))
+           (setq target (tf-target-for-frame text data)))
+    (progn
+      (setq base-profile (tf-layout-profile target style nil)
+            base-bounds (tf-profile-local-bounds base-profile target style)
+            edited-bounds (tf-frame-local-bounds frame target style))
+      (if (and base-bounds edited-bounds)
+        (progn
+          (setq deltas
+            (tf-manual-tidy
+              (tf-manual-deltas base-bounds edited-bounds)
+              base-bounds))
+          (setq aux (tf-read-aux text)
+                current (tf-read-xdata-strings text *tf-aux-app*))
+          (setq aux (tf-aux-set aux "MANUAL" (tf-manual-encode deltas)))
+          (if (not (equal (tf-aux-strings aux) current))
+            (tf-write-aux text aux))
+          (tf-refresh-text text)
+          t)
+        nil))
+    nil
+  )
+)
+
+(defun tf-flush-frame (/ handles handle text link frame result)
+  (setq handles *tf-pending-frame* *tf-pending-frame* nil)
+  (foreach handle handles
+    (setq text (handent handle))
+    (if (and text (not (tf-erased-p text)) (setq link (tf-read-style text)))
+      (progn
+        (setq frame (tf-owned-frame (handent (car link)) handle))
+        (if (and frame (not (tf-erased-p frame)))
+          (setq result
+            (vl-catch-all-apply 'tf-apply-manual-frame (list frame handle)))
+          (setq result
+            (vl-catch-all-apply 'tf-refresh-text (list text))))
+        (if (and (or (vl-catch-all-error-p result) (null result))
+                 (not (eq result 'no-link)))
+          (princ (strcat "\nEncase: could not rebuild resized frame for text "
+                         handle ".")))))
+  )
+)
+
+(defun tf-on-frame-modified (owner reactor parameters / frame handle result)
+  (setq frame (tf-owner-ename owner)
+        handle (tf-reactor-handle reactor))
+  (if (and frame handle (not (tf-erased-p frame)) (not *tf-busy*))
+    (if *tf-command-active*
+      (tf-queue-frame handle)
+      (progn
+        (setq *tf-busy* t)
+        (setq result
+          (vl-catch-all-apply 'tf-apply-manual-frame (list frame handle)))
+        (setq *tf-busy* nil)
+        (if (vl-catch-all-error-p result)
+          (tf-queue-frame handle)))))
+  (princ)
 )
 
 (defun tf-active-space ()
@@ -4215,6 +4827,7 @@
       (wcmatch upper "TFRAME*")))
 
 (defun tf-on-command-start (reactor parameters / command)
+  (setq *tf-command-active* t)
   (setq command (car parameters))
   (if (and *tf-auto-frame*
            (not *tf-busy*)
@@ -4233,12 +4846,14 @@
 )
 
 (defun tf-on-command-ended (reactor parameters)
+  (setq *tf-command-active* nil)
   (if (not *tf-busy*)
     (progn
       (setq *tf-busy* t)
       (vl-catch-all-apply 'tf-flush-erased '())
       (vl-catch-all-apply 'tf-flush-group '())
       (vl-catch-all-apply 'tf-flush-pending '())
+      (vl-catch-all-apply 'tf-flush-frame '())
       (vl-catch-all-apply 'tf-auto-frame-new '())
       (vl-catch-all-apply 'tf-anno-check '())
       (setq *tf-busy* nil)))
@@ -4354,6 +4969,8 @@
             (if (and owner-entity (not (tf-erased-p owner-entity)))
               (progn
                 (vl-catch-all-apply 'tf-attach-reactor (list owner-entity))
+                (vl-catch-all-apply 'tf-attach-frame-reactor
+                                    (list entity (cadr parts)))
                 (setq owner-data (entget owner-entity)
                       owner-type (if owner-data (cdr (assoc 0 owner-data)) ""))
                 (if (and refresh
@@ -4671,7 +5288,9 @@
                   (progn
                     (tf-erase-frame entity)
                     (setq removed (1+ removed)))
-                  (vl-catch-all-apply 'tf-attach-reactor (list text))))))
+                  (progn
+                    (vl-catch-all-apply 'tf-attach-reactor (list text))
+                    (vl-catch-all-apply 'tf-attach-frame-reactor (list entity handle)))))))
           (progn
             (setq key (tf-aux-key-for-prefix prefix))
             (setq text (if handle (handent handle) nil))
@@ -5351,6 +5970,7 @@
         (progn
           (tf-undo-start)
           (setq *tf-busy* t)
+          (tf-manual-clear (tf-group-effective-entity (nth 1 row)))
           (setq result
             (vl-catch-all-apply 'tf-apply-frame
               (list (nth 1 row) *tf-style*)))
@@ -6087,6 +6707,7 @@
           (setq *tf-busy* t applied 0 skipped 0 index 0)
           (repeat count
             (setq entity (ssname selection index))
+            (tf-manual-clear (tf-group-effective-entity entity))
             (setq result
               (vl-catch-all-apply 'tf-apply-frame (list entity *tf-style*)))
             (if (and result (not (vl-catch-all-error-p result)))
@@ -6159,23 +6780,26 @@
 
 (defun c:TEXTFRAMERUNLOAD (/ reactor removed)
   (setq removed 0)
-  (foreach reactor (vlr-reactors :vlr-object-reactor)
+  (foreach reactor (tf-reactor-objects :vlr-object-reactor)
     (if (tf-reactor-marker-p (vlr-data reactor))
       (progn
         (vl-catch-all-apply 'vlr-remove (list reactor))
         (setq removed (1+ removed)))))
-  (foreach reactor (vlr-reactors :vlr-editor-reactor)
+  (foreach reactor (tf-reactor-objects :vlr-editor-reactor)
     (if (tf-reactor-marker-p (vlr-data reactor))
       (progn
         (vl-catch-all-apply 'vlr-remove (list reactor))
         (setq removed (1+ removed)))))
-  (foreach reactor (vlr-reactors :vlr-sysvar-reactor)
+  (foreach reactor (tf-reactor-objects :vlr-sysvar-reactor)
     (if (tf-reactor-marker-p (vlr-data reactor))
       (progn
         (vl-catch-all-apply 'vlr-remove (list reactor))
         (setq removed (1+ removed)))))
   (setq *tf-pending* nil
         *tf-pending-erase* nil
+        *tf-pending-group* nil
+        *tf-pending-frame* nil
+        *tf-command-active* nil
         *tf-anno-pending* nil
         *tf-auto-armed* nil
         *tf-auto-before* nil

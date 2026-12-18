@@ -42,6 +42,17 @@ After a frame is created, edit the object normally. Changing the text height, co
 
 ---
 
+## ↔️ Manual resizing
+
+Select a framed object's main outline and use grip editing or `STRETCH` to change its size. Encase detects the edit and rebuilds the frame at the new outer bounds while keeping the selected shape's true geometry: Pill stays a stadium, Rounded keeps rounded corners, Chamfer/Tag/Callout recalculate their details, Cloud recomputes its scallops, and Ellipse/Circle remain native curves. Double outlines, shadows, and fills follow the resized frame.
+
+- Manual extra size is remembered as side deltas relative to the auto-fitted text frame, so later text edits and auto-fit refreshes keep the expansion around the new text size.
+- Applying a style explicitly (`TEXTFRAME`, `ENCASE`, `TEXTFRAMERESTYLE`, `TEXTFRAMEMATCH`, `TEXTFRAMEPRESETAPPLY`, `TEXTFRAMEOBJECT`, or a frame manager edit) resets the frame to its normal auto-fitted size.
+- Resize the main outline; the outer, shadow, and fill entities are auxiliary and follow it.
+- Cloud frames keep 2-9 scallops per edge. Extremely thin aspect ratios beyond 9:1 cannot be represented exactly and settle at the minimum reachable span.
+
+---
+
 ## 🎛️ Dialog options
 
 | Option | Description |
@@ -213,6 +224,7 @@ No registry access is used. The update settings are described in **[UPDATES.md](
 - AutoLISP refreshes linked objects only in the space being edited. Use `TEXTFRAMERELOADALL` for other layouts.
 - New frames are moved to the bottom of the draw order. Existing drawings from older versions may still have frames above geometry; run `TEXTFRAMERELOAD` or re-apply.
 - Table, multileader, and block-reference framing uses host-provided extents and is experimental. Rotated or nested content may produce a frame larger than the visible object.
+- Manual frame resizing with canonical shape rebuild is an AutoLISP feature; .NET frames keep their classic auto-fit behavior.
 - Framing an `ATTRIB` directly links the attribute, not its parent block; moving the block does not move that frame automatically. Run `TEXTFRAMERELOAD` or re-apply.
 - Load either edition in a session, never both.
 - Native ellipse/circle frames, bulged polylines, Callout, and the extended automation features are AutoLISP-only. The .NET edition still emits `LWPOLYLINE` frames for its classic eight shapes and does not read the `UNIT` option.

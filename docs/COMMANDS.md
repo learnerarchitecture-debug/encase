@@ -41,6 +41,12 @@ All commands below belong to the **AutoLISP edition** unless marked otherwise. T
 
 ---
 
+## ↔️ Manual resizing
+
+Grip or `STRETCH` a frame's main outline to size it manually. Encase rebuilds the canonical shape at the new bounds and preserves the manual expansion through text auto-fit. Commands that apply a style explicitly - `TEXTFRAME`/`ENCASE`, `TEXTFRAMERESTYLE`, `TEXTFRAMEMATCH`, `TEXTFRAMEPRESETAPPLY`, `TEXTFRAMEOBJECT`, and frame manager edits - reset the frame to the auto-fitted base.
+
+---
+
 ## 🖌️ Style and appearance
 
 | Command | What it does |

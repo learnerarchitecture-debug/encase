@@ -25,6 +25,8 @@ Use this guide when something does not behave as expected. Start with `TEXTFRAME
 | --- | --- |
 | Frames stop auto-fitting | Encase was unloaded or the host restarted. Reload it; links reconnect on load. In AutoLISP run `TEXTFRAMERELOAD` in the current space. |
 | Nothing is framed | The text may be empty, zero-size, inside a block definition, or not in model/paper space. Encase frames objects directly in a layout. |
+| Frame shape looks odd or returns to the auto-fit after stretching | Resize the main outline with grips or `STRETCH`; Encase rebuilds the canonical shape and stores the expansion per side. Explicit restyle or re-apply resets manual size by design. For Cloud frames, aspect ratios beyond 9:1 clamp to the minimum span allowed by 2-9 scallops per edge. |
+| Grip stretching does not rebuild a frame | Ensure the build's frame reactor is attached (`TEXTFRAMEDIAG` shows reactor counts); run `TEXTFRAMERELOAD` to reconnect, and confirm Encase is loaded. |
 | Frame hides the text | Frames are moved to the bottom of draw order on creation. If draw order changed later, run `DRAWORDER` or re-apply. If the frame layer is locked, Encase unlocks it temporarily for its own updates; unlock manually to reorder yourself. |
 | Frame is above other geometry after loading an old drawing | Old drawings may predate draw-order handling. Run `TEXTFRAMERELOAD` or re-apply frames. |
 | AutoLISP: frames cannot be created/removed on the frame layer | Unlock the layer manually, or enable **Lock frame layer** so Encase manages `TEXT-FRAME-LOCK` and temporarily unlocks it for updates. |

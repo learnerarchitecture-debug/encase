@@ -1,7 +1,7 @@
 # 📚 Encase Documentation
 
 <p>
-  <img src="https://img.shields.io/badge/build-2026.12.17.1-22c55e?style=flat-square" alt="Build 2026.12.17.1">
+  <img src="https://img.shields.io/badge/build-2026.12.18.1-22c55e?style=flat-square" alt="Build 2026.12.18.1">
   <img src="https://img.shields.io/badge/AutoLISP-ready-38bdf8?style=flat-square" alt="AutoLISP ready">
   <img src="https://img.shields.io/badge/ZWCAD-2026-0ea5e9?style=flat-square" alt="ZWCAD 2026">
   <img src="https://img.shields.io/badge/AutoCAD-2021--2024-f97316?style=flat-square" alt="AutoCAD 2021–2024">
@@ -53,6 +53,7 @@ Welcome to the Encase documentation. Start with the guide that matches what you 
 | Auto-fit reactors and shared XData link format | ✅ | ✅ |
 | Classic eight shapes | ✅ | ✅ |
 | Native `ELLIPSE`, native `CIRCLE`, bulged `LWPOLYLINE`, ninth **Callout** shape | ✅ | — |
+| Manual frame resizing that keeps canonical shapes | ✅ | — |
 | Per-side/absolute padding, double outline, shadow, linetype, true color, transparency, lock layer | ✅ | — |
 | Solid fill, wipeout mask, pattern hatch, gradient fill | ✅ | — |
 | Smart auto-frame rules, group frames, frame-any-object, copied-frame repair | ✅ | — |
